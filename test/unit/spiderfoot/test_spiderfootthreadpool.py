@@ -16,13 +16,27 @@ class TestSpiderFootThreadPool(unittest.TestCase):
 
     def test_map_makes_progress_before_other_results_are_consumed(self):
         subprocess.run([sys.executable, "-c", dedent("""
+            from threading import Event
+
             from spiderfoot import SpiderFootThreadPool
+
+            first_read = Event()
+
+            def inputs():
+                yield 3
+                assert first_read.wait(timeout=3)
+                yield 4
 
             with SpiderFootThreadPool(threads=1, qsize=1) as pool:
                 pool.start()
                 pool.submit(str, 1, taskName="submitted", saveResult=True)
                 pool.submit(str, 2, taskName="submitted", saveResult=True)
-                assert list(pool.map(str, [3, 4], taskName="mapped", saveResult=True)) == ["3", "4"]
+                mapped = pool.map(str, inputs(), taskName="mapped", saveResult=True)
+                try:
+                    assert next(mapped) == "3"
+                finally:
+                    first_read.set()
+                assert list(mapped) == ["4"]
                 assert pool.shutdown()["submitted"] == ["1", "2"]
         """)], check=True, timeout=10)
 
