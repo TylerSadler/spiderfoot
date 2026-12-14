@@ -362,7 +362,6 @@ class SpiderFootScanner():
 
             if not self.__moduleInstances:
                 self.__setStatus("ERROR-FAILED", None, time.time() * 1000)
-                self.__dbh.close()
                 return
 
             # sort modules by priority
@@ -419,6 +418,8 @@ class SpiderFootScanner():
             self.__setStatus("ERROR-FAILED", None, time.time() * 1000)
 
         finally:
+            if not self.__sharedThreadPool.stop:
+                self.__sharedThreadPool.shutdown(wait=False)
             if not failed:
                 self.__setStatus("FINISHED", None, time.time() * 1000)
                 self.runCorrelations()

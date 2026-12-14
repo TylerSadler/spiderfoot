@@ -12,11 +12,11 @@
 # Usage:
 #
 #   sudo docker build -t spiderfoot .
-#   sudo docker run -p 5001:5001 --security-opt no-new-privileges spiderfoot
+#   sudo docker run -p 127.0.0.1:5001:5001 --security-opt no-new-privileges spiderfoot
 #
 # Using Docker volume for spiderfoot data
 #
-#   sudo docker run -p 5001:5001 -v /mydir/spiderfoot:/var/lib/spiderfoot spiderfoot
+#   sudo docker run -p 127.0.0.1:5001:5001 -v /mydir/spiderfoot:/var/lib/spiderfoot spiderfoot
 #
 # Using SpiderFoot remote command line with web server
 #
@@ -31,55 +31,31 @@
 #
 # Running spiderfoot unit tests in container
 #
-#   sudo docker build -t spiderfoot-test --build-arg REQUIREMENTS=test/requirements.txt .
-#   sudo docker run --rm spiderfoot-test -m pytest --flake8 .
+#   sudo docker build -t spiderfoot-test --build-arg REQUIREMENTS=test/requirements-suite.lock .
+#   sudo docker run --rm spiderfoot-test -m pytest test/unit
 
-FROM alpine:3.12.4 AS build
-ARG REQUIREMENTS=requirements.txt
-RUN apk add --no-cache gcc git curl python3 python3-dev py3-pip swig tinyxml-dev \
- python3-dev musl-dev openssl-dev libffi-dev libxslt-dev libxml2-dev jpeg-dev \
- openjpeg-dev zlib-dev cargo rust
-RUN python3 -m venv /opt/venv
-ENV PATH="/opt/venv/bin":$PATH
-COPY $REQUIREMENTS requirements.txt ./
-RUN ls
-RUN echo "$REQUIREMENTS"
-RUN pip3 install -U pip
-RUN pip3 install -r "$REQUIREMENTS"
-
-
-
-FROM alpine:3.13.0
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 WORKDIR /home/spiderfoot
 
-# Place database and logs outside installation directory
-ENV SPIDERFOOT_DATA /var/lib/spiderfoot
-ENV SPIDERFOOT_LOGS /var/lib/spiderfoot/log
-ENV SPIDERFOOT_CACHE /var/lib/spiderfoot/cache
+ENV SPIDERFOOT_DATA=/var/lib/spiderfoot \
+    SPIDERFOOT_LOGS=/var/lib/spiderfoot/log \
+    SPIDERFOOT_CACHE=/var/lib/spiderfoot/cache \
+    PATH=/opt/venv/bin:$PATH
 
-# Run everything as one command so that only one layer is created
-RUN apk --update --no-cache add python3 musl openssl libxslt tinyxml libxml2 jpeg zlib openjpeg \
-    && addgroup spiderfoot \
-    && adduser -G spiderfoot -h /home/spiderfoot -s /sbin/nologin \
-               -g "SpiderFoot User" -D spiderfoot \
-    && rm -rf /var/cache/apk/* \
-    && rm -rf /lib/apk/db \
-    && rm -rf /root/.cache \
-    && mkdir -p $SPIDERFOOT_DATA || true \
-    && mkdir -p $SPIDERFOOT_LOGS || true \
-    && mkdir -p $SPIDERFOOT_CACHE || true \
-    && chown spiderfoot:spiderfoot $SPIDERFOOT_DATA \
-    && chown spiderfoot:spiderfoot $SPIDERFOOT_LOGS \
-    && chown spiderfoot:spiderfoot $SPIDERFOOT_CACHE
+RUN groupadd --gid 1000 spiderfoot \
+    && useradd --uid 1000 --gid spiderfoot --no-create-home --home-dir /home/spiderfoot spiderfoot \
+    && install -d -o spiderfoot -g spiderfoot "$SPIDERFOOT_DATA" "$SPIDERFOOT_LOGS" "$SPIDERFOOT_CACHE" \
+    && python -m venv /opt/venv
 
 COPY . .
-COPY --from=build /opt/venv /opt/venv
-ENV PATH="/opt/venv/bin:$PATH"
+ARG REQUIREMENTS=requirements.lock
+RUN case "$REQUIREMENTS" in \
+      *.lock) python -m pip install --only-binary=:all: --require-hashes -r "$REQUIREMENTS" ;; \
+      *) python -m pip install -r "$REQUIREMENTS" ;; \
+    esac \
+    && python -m pip check
 
 USER spiderfoot
-
 EXPOSE 5001
-
-# Run the application.
 ENTRYPOINT ["/opt/venv/bin/python"]
 CMD ["sf.py", "-l", "0.0.0.0:5001"]

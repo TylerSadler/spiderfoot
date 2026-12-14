@@ -52,10 +52,13 @@ class SpiderFootThreadPool:
 
     def start(self) -> None:
         self.log.debug(f'Starting thread pool "{self.name}" with {self.threads:,} threads')
-        for i in range(self.threads):
-            t = ThreadPoolWorker(pool=self, name=f"{self.name}_worker_{i + 1}")
-            t.start()
-            self.pool[i] = t
+        with self._lock:
+            for i, worker in enumerate(self.pool):
+                if worker is not None and worker.is_alive():
+                    continue
+                worker = ThreadPoolWorker(pool=self, name=f"{self.name}_worker_{i + 1}")
+                worker.start()
+                self.pool[i] = worker
 
     @property
     def stop(self) -> bool:
@@ -112,6 +115,10 @@ class SpiderFootThreadPool:
                 results[taskName] = moduleResults
             with suppress(Exception):
                 q.close()
+        if wait:
+            for worker in self.pool:
+                if worker is not None:
+                    worker.join()
         return results
 
     def submit(self, callback, *args, **kwargs) -> None:

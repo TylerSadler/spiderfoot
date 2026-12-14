@@ -8,6 +8,14 @@ dist
 *.swp
 
 venv/
+.venv/
+.spiderfoot/
+.pytest_cache/
+.ruff_cache/
+.coverage*
+passwd
+spiderfoot.key
+spiderfoot.crt
 cache/
 log/
 spiderfoot.db*

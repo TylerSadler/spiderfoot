@@ -34,6 +34,7 @@ class TestSpiderFootScanner(unittest.TestCase):
         sfscan = SpiderFootScanner("example scan name", scan_id, "spiderfoot.net", "INTERNET_NAME", module_list, opts, start=True)
         self.assertIsInstance(sfscan, SpiderFootScanner)
         self.assertEqual(sfscan.status, "ERROR-FAILED")
+        self.assertTrue(sfscan._SpiderFootScanner__sharedThreadPool.stop)
 
     def test_init_argument_scanName_of_invalid_type_should_raise_TypeError(self):
         """

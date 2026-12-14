@@ -63,6 +63,7 @@ class TestSpiderFootThreadPool(unittest.TestCase):
         ]
         pool = SpiderFootThreadPool(threads)
         pool.start()
+        worker = pool.pool[0]
         for i in iterable2:
             pool.submit(callback, *((i,) + args), taskName="submitTest", saveResult=True, **kwargs)
         map_results = sorted(
@@ -82,3 +83,5 @@ class TestSpiderFootThreadPool(unittest.TestCase):
         )
         self.assertEqual(map_results, expectedOutput)
         self.assertEqual(submit_results, expectedOutput2)
+        self.assertIs(pool.pool[0], worker)
+        self.assertFalse(worker.is_alive())

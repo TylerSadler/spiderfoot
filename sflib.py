@@ -26,7 +26,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from copy import deepcopy
-from datetime import datetime
 
 import cryptography
 import dns.resolver
@@ -994,9 +993,8 @@ class SpiderFoot:
         if isinstance(rawcert, str):
             rawcert = rawcert.encode('utf-8')
 
-        from cryptography.hazmat.backends.openssl import backend
-        cert = cryptography.x509.load_pem_x509_certificate(rawcert, backend)
-        sslcert = OpenSSL.crypto.load_certificate(OpenSSL.crypto.FILETYPE_PEM, rawcert)
+        cert = cryptography.x509.load_pem_x509_certificate(rawcert)
+        sslcert = OpenSSL.crypto.X509.from_cryptography(cert)
         sslcert_dump = OpenSSL.crypto.dump_certificate(OpenSSL.crypto.FILETYPE_TEXT, sslcert)
 
         ret['text'] = sslcert_dump.decode('utf-8', errors='replace')
@@ -1010,8 +1008,8 @@ class SpiderFoot:
 
         # Expiry info
         try:
-            notafter = datetime.strptime(sslcert.get_notAfter().decode('utf-8'), "%Y%m%d%H%M%SZ")
-            ret['expiry'] = int(notafter.strftime("%s"))
+            notafter = cert.not_valid_after_utc
+            ret['expiry'] = int(notafter.timestamp())
             ret['expirystr'] = notafter.strftime("%Y-%m-%d %H:%M:%S")
             now = int(time.time())
             warnexp = now + (expiringdays * 86400)
@@ -1243,6 +1241,9 @@ class SpiderFoot:
             self.debug(f"Invalid URL scheme for URL: {url}")
             return None
 
+        if verify is False and not self.opts.get('_allow_unverified_tls', False):
+            verify = True
+
         request_log = []
 
         proxies = dict()
@@ -1265,10 +1266,9 @@ class SpiderFoot:
             for k in list(headers.keys()):
                 header[k] = str(headers[k])
 
-        request_log.append(f"proxy={self.socksProxy}")
+        request_log.append(f"proxy_enabled={bool(proxies)}")
         request_log.append(f"user-agent={header['User-Agent']}")
         request_log.append(f"timeout={timeout}")
-        request_log.append(f"cookies={cookies}")
 
         if sizeLimit or headOnly:
             if noLog:

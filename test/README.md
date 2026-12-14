@@ -1,65 +1,16 @@
 # Tests
 
-SpiderFoot includes various test suites.
+Install the hash-locked core test profile in a fresh virtual environment.
 
-
-## Unit and Integration Tests
-
-Unit and integration tests require test dependencies to be installed:
-
-```
-pip3 install -r test/requirements.txt
+```sh
+python -m pip install --require-hashes --only-binary=:all: -r test/requirements-suite.lock
+./test/run
 ```
 
-To run the tests locally, run `./test/run` from the SpiderFoot root directory.
+Run from the repository root. The runner executes the unit and core integration suites with temporary database, cache, and log directories. Python networking is restricted to loopback, including in Python subprocesses. Pass additional pytest arguments to `./test/run` to select a subset or change reporting.
 
-These tests are run on all pull requests automatically.
+## Legacy integration and browser acceptance
 
-Module integration tests are excluded.
+The legacy module integration suite in `test/integration/modules` and the Robot suite in `test/acceptance` include public service and DNS cases. Automated execution requires replacement fixtures and local services. The browser profile is installable from `test/acceptance/requirements.lock`. It requires a browser and driver.
 
-To run all unit and integration tests, including module integration tests, run:
-
-```
-python3 -m pytest -n auto --flake8 --dist loadfile --durations=5 --cov-report html --cov=. .
-```
-
-
-## Module Integration Tests
-
-The module integration tests check module integration with remote third-party data sources.
-
-To run the tests:
-
-```
-python3 -m pytest -n auto --flake8 --dist loadfile --durations=5 --cov-report html --cov=. test/integration/modules/
-```
-
-
-## Acceptance Tests
-
-The acceptance tests check that the web intereface is working as
-intended and that SpiderFooot is operating correctly as a whole.
-
-These tests use a headless browser (Firefox by default), and
-must be run with `./test/acceptance` as current working directory.
-
-Requires SpiderFoot web server to be running on default port (`5001`).
-
-Requires test dependencies to be installed:
-
-```
-pip3 install -r test/acceptance/requirements.txt
-```
-
-To run the tests, start the SpiderFoot web interface on the default port:
-
-```
-python3 ./sf.py -l 127.0.0.1:5001
-```
-
-Then run robot (override the `BROWSER` variable if necessary):
-
-```
-cd test/acceptance
-robot --variable BROWSER:Firefox --outputdir results scan.robot
-```
+Use the core integration tests to verify loopback web startup and shutdown, the CLI, and state-changing request protection without external services.

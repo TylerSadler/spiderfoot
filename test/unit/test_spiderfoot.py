@@ -1,6 +1,9 @@
 # test_spiderfoot.py
+import socket
 import pytest
+import responses
 import unittest
+from unittest.mock import patch
 
 from sflib import SpiderFoot
 
@@ -484,30 +487,34 @@ class TestSpiderFoot(unittest.TestCase):
                 dns = sf.normalizeDNS(invalid_type)
                 self.assertIsInstance(dns, list)
 
-    def test_resolve_host_should_return_list(self):
+    @patch("sflib.socket.gethostbyname_ex", return_value=("resolver.test", [], ["192.0.2.1"]))
+    def test_resolve_host_should_return_list(self, resolve):
         sf = SpiderFoot(self.default_options)
 
-        addrs = sf.resolveHost('one.one.one.one')
+        addrs = sf.resolveHost('resolver.test')
         self.assertIsInstance(addrs, list)
         self.assertTrue(addrs)
-        self.assertIn('1.1.1.1', addrs)
+        self.assertIn('192.0.2.1', addrs)
+        resolve.assert_called_once_with('resolver.test')
 
         addrs = sf.resolveHost(None)
         self.assertFalse(addrs)
         self.assertIsInstance(addrs, list)
 
-    def test_resolve_ip_should_return_list(self):
+    @patch("sflib.socket.gethostbyaddr", return_value=("resolver.test", [], []))
+    def test_resolve_ip_should_return_list(self, resolve):
         sf = SpiderFoot(self.default_options)
 
-        addrs = sf.resolveIP('1.1.1.1')
+        addrs = sf.resolveIP('192.0.2.1')
         self.assertIsInstance(addrs, list)
         self.assertTrue(addrs)
-        self.assertIn('one.one.one.one', addrs)
+        self.assertIn('resolver.test', addrs)
 
-        addrs = sf.resolveIP('2606:4700:4700::1001')
+        addrs = sf.resolveIP('2001:db8::1')
         self.assertIsInstance(addrs, list)
         self.assertTrue(addrs)
-        self.assertIn('one.one.one.one', addrs)
+        self.assertIn('resolver.test', addrs)
+        self.assertEqual(resolve.call_count, 2)
 
         addrs = sf.resolveIP(None)
         self.assertFalse(addrs)
@@ -521,31 +528,31 @@ class TestSpiderFoot(unittest.TestCase):
         self.assertFalse(addrs)
         self.assertIsInstance(addrs, list)
 
-    def test_resolve_host6_should_return_a_list(self):
+    @patch("sflib.socket.getaddrinfo", return_value=[
+        (socket.AF_INET6, socket.SOCK_STREAM, 0, "", ("2001:db8::1", 0, 0, 0)),
+    ])
+    def test_resolve_host6_should_return_a_list(self, resolve):
         sf = SpiderFoot(self.default_options)
 
-        addrs = sf.resolveHost6('one.one.one.one')
-        self.assertIsInstance(addrs, list)
-        self.assertTrue(addrs)
-        # TODO: Re-enable this once GitHub runners support IPv6
-        # https://github.com/actions/virtual-environments/issues/668
-        # self.assertIn('2606:4700:4700::1001', addrs)
-        # self.assertIn('2606:4700:4700::1111', addrs)
+        self.assertEqual(sf.resolveHost6('resolver.test'), ['2001:db8::1'])
+        resolve.assert_called_once_with('resolver.test', None, socket.AF_INET6)
 
         addrs = sf.resolveHost6(None)
         self.assertFalse(addrs)
         self.assertIsInstance(addrs, list)
 
-    def test_validate_ip_should_return_bool(self):
+    @patch("sflib.socket.gethostbyname_ex", return_value=("resolver.test", [], ["192.0.2.1"]))
+    def test_validate_ip_should_return_bool(self, resolve):
         sf = SpiderFoot(self.default_options)
 
         validate_ip = sf.validateIP(None, None)
         self.assertIsInstance(validate_ip, bool)
         self.assertFalse(validate_ip)
 
-        validate_ip = sf.validateIP('one.one.one.one', '1.1.1.1')
+        validate_ip = sf.validateIP('resolver.test', '192.0.2.1')
         self.assertIsInstance(validate_ip, bool)
         self.assertTrue(validate_ip)
+        resolve.assert_called_once_with('resolver.test')
 
     @unittest.skip("todo")
     def test_safe_socket(self):
@@ -671,21 +678,35 @@ class TestSpiderFoot(unittest.TestCase):
         self.assertTrue(sf.useProxyForUrl('spiderfoot.net'))
         self.assertTrue(sf.useProxyForUrl('1.1.1.1'))
 
+    @responses.activate
     def test_fetchUrl_argument_url_should_return_http_response_as_dict(self):
         sf = SpiderFoot(self.default_options)
 
-        res = sf.fetchUrl("https://spiderfoot.net/")
+        responses.add(responses.GET, "https://fixture.test/", body="fixture")
+        res = sf.fetchUrl("https://fixture.test/")
         self.assertIsInstance(res, dict)
         self.assertEqual(res['code'], "200")
         self.assertNotEqual(res['content'], None)
 
+    @responses.activate
     def test_fetchUrl_argument_headOnly_should_return_http_response_as_dict(self):
         sf = SpiderFoot(self.default_options)
 
-        res = sf.fetchUrl("https://spiderfoot.net/", headOnly=True)
+        responses.add(responses.HEAD, "https://fixture.test/", status=301)
+        res = sf.fetchUrl("https://fixture.test/", headOnly=True)
         self.assertIsInstance(res, dict)
         self.assertEqual(res['code'], "301")
         self.assertEqual(res['content'], None)
+
+    def test_fetchUrl_requires_opt_in_to_skip_tls_verification(self):
+        sf = SpiderFoot(self.default_options)
+
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled), patch.object(sf, "getSession") as session:
+                sf.opts['_allow_unverified_tls'] = enabled
+                session.return_value.head.return_value.headers = {}
+                sf.fetchUrl("https://fixture.test/", headOnly=True, verify=False)
+                self.assertIs(session.return_value.head.call_args.kwargs['verify'], not enabled)
 
     def test_fetchUrl_argument_url_invalid_type_should_return_none(self):
         sf = SpiderFoot(self.default_options)

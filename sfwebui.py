@@ -43,6 +43,21 @@ from spiderfoot.logger import logListenerSetup, logWorkerSetup
 mp.set_start_method("spawn", force=True)
 
 
+@cherrypy.tools.register("before_handler")
+def require_same_origin() -> None:
+    """Reject cross-origin browser requests to state-changing endpoints."""
+    headers = cherrypy.request.headers
+    fetch_site = headers.get("Sec-Fetch-Site")
+    origin = headers.get("Origin")
+    # Browsers can send Origin: null for same-origin form posts under no-referrer.
+    if fetch_site == "same-origin" and origin == "null":
+        return
+    if fetch_site in {"cross-site", "same-site"} or (
+        origin is not None and origin != cherrypy.request.base
+    ):
+        raise cherrypy.HTTPError(403, "Cross-origin requests are not allowed")
+
+
 class SpiderFootWebUi:
     """SpiderFoot web interface."""
 
@@ -95,6 +110,7 @@ class SpiderFootWebUi:
         cherrypy.config.update({
             'error_page.401': self.error_page_401,
             'error_page.404': self.error_page_404,
+            'request.show_tracebacks': bool(self.config.get('_debug')),
             'request.error_response': self.error_page
         })
 
@@ -275,8 +291,8 @@ class SpiderFootWebUi:
 
         return retdata
 
-    def buildExcel(self: 'SpiderFootWebUi', data: list, columnNames: list, sheetNameIndex: int = 0) -> str:
-        """Convert supplied raw data into GEXF (Graph Exchange XML Format) format (e.g. for Gephi).
+    def buildExcel(self: 'SpiderFootWebUi', data: list, columnNames: list, sheetNameIndex: int = 0) -> bytes:
+        """Build an XLSX workbook with one sheet per value in the grouping column.
 
         Args:
             data (list): Scan result as list
@@ -284,7 +300,7 @@ class SpiderFootWebUi:
             sheetNameIndex (int): TBD
 
         Returns:
-            str: Excel workbook
+            bytes: Excel workbook
         """
         rowNums = dict()
         workbook = openpyxl.Workbook()
@@ -309,6 +325,8 @@ class SpiderFootWebUi:
             for col_num, cell_value in enumerate(row, 1):
                 cell = sheet.cell(row=rowNums[sheetName], column=col_num)
                 cell.value = cell_value
+                if isinstance(cell_value, str):
+                    cell.data_type = "s"
 
             rowNums[sheetName] += 1
 
@@ -792,6 +810,7 @@ class SpiderFootWebUi:
         return ret
 
     @cherrypy.expose
+    @cherrypy.tools.require_same_origin()
     def rerunscan(self: 'SpiderFootWebUi', id: str) -> None:
         """Rerun a scan.
 
@@ -852,6 +871,7 @@ class SpiderFootWebUi:
         raise cherrypy.HTTPRedirect(f"{self.docroot}/scaninfo?id={scanId}", status=302)
 
     @cherrypy.expose
+    @cherrypy.tools.require_same_origin()
     def rerunscanmulti(self: 'SpiderFootWebUi', ids: str) -> str:
         """Rerun scans.
 
@@ -1028,6 +1048,7 @@ class SpiderFootWebUi:
 
         cherrypy.response.headers['Content-Disposition'] = 'attachment; filename="SpiderFoot.cfg"'
         cherrypy.response.headers['Content-Type'] = "text/plain"
+        cherrypy.response.headers['Cache-Control'] = "no-store"
         return content
 
     @cherrypy.expose
@@ -1056,6 +1077,7 @@ class SpiderFootWebUi:
 
     @cherrypy.expose
     @cherrypy.tools.json_out()
+    @cherrypy.tools.require_same_origin()
     def scandelete(self: 'SpiderFootWebUi', id: str) -> str:
         """Delete scan(s).
 
@@ -1085,6 +1107,7 @@ class SpiderFootWebUi:
         return ""
 
     @cherrypy.expose
+    @cherrypy.tools.require_same_origin()
     def savesettings(self: 'SpiderFootWebUi', allopts: str, token: str, configFile: 'cherrypy._cpreqbody.Part' = None) -> None:
         """Save settings, also used to completely reset them to default.
 
@@ -1152,6 +1175,7 @@ class SpiderFootWebUi:
         raise cherrypy.HTTPRedirect(f"{self.docroot}/opts?updated=1")
 
     @cherrypy.expose
+    @cherrypy.tools.require_same_origin()
     def savesettingsraw(self: 'SpiderFootWebUi', allopts: str, token: str) -> str:
         """Save settings, also used to completely reset them to default.
 
@@ -1209,6 +1233,7 @@ class SpiderFootWebUi:
         return True
 
     @cherrypy.expose
+    @cherrypy.tools.require_same_origin()
     def resultsetfp(self: 'SpiderFootWebUi', id: str, resultids: str, fp: str) -> str:
         """Set a bunch of results (hashes) as false positive.
 
@@ -1364,6 +1389,7 @@ class SpiderFootWebUi:
             return self.jsonify_error('400', "Non-SELECTs are unpredictable and not recommended.")
 
         try:
+            dbh.dbh.execute("PRAGMA query_only = ON")
             ret = dbh.dbh.execute(query)
             data = ret.fetchall()
             columnNames = [c[0] for c in dbh.dbh.description]
@@ -1372,6 +1398,7 @@ class SpiderFootWebUi:
             return self.jsonify_error('500', str(e))
 
     @cherrypy.expose
+    @cherrypy.tools.require_same_origin()
     def startscan(self: 'SpiderFootWebUi', scanname: str, scantarget: str, modulelist: str, typelist: str, usecase: str) -> str:
         """Initiate a scan.
 
@@ -1506,6 +1533,7 @@ class SpiderFootWebUi:
 
     @cherrypy.expose
     @cherrypy.tools.json_out()
+    @cherrypy.tools.require_same_origin()
     def stopscan(self: 'SpiderFootWebUi', id: str) -> str:
         """Stop a scan.
 
@@ -1544,6 +1572,7 @@ class SpiderFootWebUi:
 
     @cherrypy.expose
     @cherrypy.tools.json_out()
+    @cherrypy.tools.require_same_origin()
     def vacuum(self):
         dbh = SpiderFootDb(self.config)
         try:
