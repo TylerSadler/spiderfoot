@@ -24,7 +24,7 @@ class TestSpiderFootThreadPool(unittest.TestCase):
 
             def inputs():
                 yield 3
-                assert first_read.wait(timeout=3)
+                first_read.wait()
                 yield 4
 
             with SpiderFootThreadPool(threads=1, qsize=1) as pool:
@@ -34,10 +34,10 @@ class TestSpiderFootThreadPool(unittest.TestCase):
                 mapped = pool.map(str, inputs(), taskName="mapped", saveResult=True)
                 try:
                     assert next(mapped) == "3"
+                    assert list(pool.results("submitted", wait=True)) == ["1", "2"]
                 finally:
                     first_read.set()
                 assert list(mapped) == ["4"]
-                assert pool.shutdown()["submitted"] == ["1", "2"]
         """)], check=True, timeout=10)
 
     def test_threadPool(self):

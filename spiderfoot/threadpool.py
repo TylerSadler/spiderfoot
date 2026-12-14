@@ -44,7 +44,7 @@ class SpiderFootThreadPool:
         self.qsize = int(qsize)
         self.pool = [None] * self.threads
         self.name = str(name)
-        self.inputThread = None
+        self._input_feeder = (None, None)
         self.inputQueues = dict()
         self.outputQueues = dict()
         self._stop = False
@@ -184,15 +184,17 @@ class SpiderFootThreadPool:
             return values from completed callback function
         """
         taskName = kwargs.get("taskName", "default")
-        self.inputThread = threading.Thread(target=self.feedQueue, args=(callback, iterable, args, kwargs))
-        self.inputThread.start()
+        feeder = threading.Thread(target=self.feedQueue, args=(callback, iterable, args, kwargs))
+        self._input_feeder = (taskName, feeder)
+        feeder.start()
         self.start()
         yield from self.results(taskName, wait=True)
 
     def results(self, taskName: str = "default", wait: bool = False) -> None:
         output_queue = self.outputQueue(taskName)
+        feeder_task, feeder = self._input_feeder
         while wait and not self.stop and (
-            (self.inputThread is not None and self.inputThread.is_alive())
+            (feeder_task == taskName and feeder is not None and feeder.is_alive())
             or self.countQueuedTasks(taskName)
         ):
             with suppress(queue.Empty):
@@ -214,7 +216,8 @@ class SpiderFootThreadPool:
         if self.stop:
             return True
 
-        if self.inputThread is not None and self.inputThread.is_alive():
+        _, feeder = self._input_feeder
+        if feeder is not None and feeder.is_alive():
             return False
         with self._lock:
             task_names = list(self.inputQueues)
