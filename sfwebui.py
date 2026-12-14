@@ -20,6 +20,7 @@ import time
 from copy import deepcopy
 from io import BytesIO, StringIO
 from operator import itemgetter
+from urllib.parse import urlsplit
 
 import cherrypy
 from cherrypy import _cperror
@@ -52,8 +53,22 @@ def require_same_origin(public_origin: str = None) -> None:
     expected_origin = public_origin or cherrypy.request.base
     if fetch_site in {"cross-site", "same-site"}:
         raise cherrypy.HTTPError(403, "Cross-origin requests are not allowed")
-    if origin == expected_origin or (fetch_site == "same-origin" and origin in {None, "null"}):
+    if origin == expected_origin:
         return
+    if fetch_site == "same-origin" and origin in {None, "null"}:
+        if public_origin is None:
+            return
+        try:
+            expected = urlsplit(public_origin)
+            received = urlsplit(cherrypy.request.base)
+            default_port = 443 if expected.scheme == "https" else 80
+            expected_port = expected.port if expected.port is not None else default_port
+            received_port = received.port if received.port is not None else default_port
+            if (received.username is None and received.hostname == expected.hostname
+                    and received_port == expected_port):
+                return
+        except ValueError:
+            pass
     # A browser cannot attach this header from another origin without a CORS
     # preflight. Existing server authentication still applies to CLI requests.
     if origin is None and fetch_site is None and headers.get("X-SpiderFoot-Client") == "cli":

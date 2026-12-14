@@ -122,7 +122,8 @@ class TestSf(unittest.TestCase):
                     })
 
                 for headers in (
-                    {"Origin": "null", "Sec-Fetch-Site": "same-origin"},
+                    {"Host": "scanner.fixture.test", "Origin": "null", "Sec-Fetch-Site": "same-origin"},
+                    {"Host": "scanner.fixture.test:443", "Sec-Fetch-Site": "same-origin"},
                     {"Origin": public_origin},
                     {"X-SpiderFoot-Client": "cli"},
                 ):
@@ -131,6 +132,10 @@ class TestSf(unittest.TestCase):
 
                 for headers in (
                     {},
+                    {"Sec-Fetch-Site": "same-origin"},
+                    {"Origin": "null", "Sec-Fetch-Site": "same-origin"},
+                    {"Host": "scanner.fixture.test:8443", "Sec-Fetch-Site": "same-origin"},
+                    {"Sec-Fetch-Site": "same-origin", "X-Forwarded-Host": "scanner.fixture.test"},
                     {"Origin": base, "X-Forwarded-Proto": "https"},
                     {"Origin": "https://other.fixture.test", "X-SpiderFoot-Client": "cli"},
                 ):
