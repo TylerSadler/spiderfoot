@@ -21,6 +21,7 @@ import signal
 import sys
 import time
 from copy import deepcopy
+from urllib.parse import urlsplit
 
 import cherrypy
 import cherrypy_cors
@@ -37,6 +38,25 @@ from spiderfoot import __version__
 
 scanId = None
 dbh = None
+
+
+def public_origin(value: str) -> str:
+    """Validate and normalize the browser-facing HTTP origin."""
+    try:
+        url = urlsplit(value)
+        port = url.port
+        if (url.scheme not in {"http", "https"} or not url.hostname
+                or url.username is not None or url.path not in {"", "/"}
+                or url.query or url.fragment or any(char.isspace() for char in value)
+                or any(char in value for char in ("\\", "%", "?", "#"))):
+            raise ValueError()
+        hostname = url.hostname
+        host = f"[{hostname}]" if ":" in hostname else hostname.encode("idna").decode("ascii")
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("Expected an HTTP(S) origin without credentials or a path") from exc
+    if port is not None and port != {"http": 80, "https": 443}[url.scheme]:
+        host = f"{host}:{port}"
+    return f"{url.scheme}://{host}"
 
 
 def main() -> None:
@@ -96,6 +116,8 @@ def main() -> None:
     p = argparse.ArgumentParser(description=f"SpiderFoot {__version__}: Open Source Intelligence Automation.")
     p.add_argument("-d", "--debug", action='store_true', help="Enable debug output.")
     p.add_argument("-l", metavar="IP:port", help="IP and port to listen on.")
+    p.add_argument("--public-origin", type=public_origin, metavar="ORIGIN",
+                   help="Browser-facing origin for deployments behind a reverse proxy.")
     p.add_argument("-m", metavar="mod1,mod2,...", type=str, help="Modules to enable.")
     p.add_argument("-M", "--modules", action='store_true', help="List available modules.")
     p.add_argument("-C", "--correlate", metavar="scanID", help="Run correlation rules against a scan ID.")
@@ -227,6 +249,7 @@ def main() -> None:
 
         sfWebUiConfig['host'] = host
         sfWebUiConfig['port'] = port
+        sfWebUiConfig['public_origin'] = args.public_origin
 
         start_web_server(sfWebUiConfig, sfConfig, loggingQueue)
         sys.exit(0)
@@ -485,6 +508,9 @@ def start_web_server(sfWebUiConfig: dict, sfConfig: dict, loggingQueue=None) -> 
 
     # Enable access to static files via the web directory
     conf = {
+        '/': {
+            'tools.require_same_origin.public_origin': sfWebUiConfig.get('public_origin'),
+        },
         '/query': {
             'tools.encode.text_only': False,
             'tools.encode.add_charset': True,
@@ -525,12 +551,12 @@ def start_web_server(sfWebUiConfig: dict, sfConfig: dict, loggingQueue=None) -> 
 
     if secrets:
         log.info("Enabling authentication based on supplied passwd file.")
-        conf['/'] = {
+        conf['/'].update({
             'tools.auth_digest.on': True,
             'tools.auth_digest.realm': web_host,
             'tools.auth_digest.get_ha1': auth_digest.get_ha1_dict_plain(secrets),
             'tools.auth_digest.key': random.SystemRandom().randint(0, 99999999)
-        }
+        })
     else:
         warn_msg = "\n********************************************************************\n"
         warn_msg += "Warning: passwd file contains no passwords. Authentication disabled.\n"

@@ -44,18 +44,21 @@ mp.set_start_method("spawn", force=True)
 
 
 @cherrypy.tools.register("before_handler")
-def require_same_origin() -> None:
+def require_same_origin(public_origin: str = None) -> None:
     """Reject cross-origin browser requests to state-changing endpoints."""
     headers = cherrypy.request.headers
     fetch_site = headers.get("Sec-Fetch-Site")
     origin = headers.get("Origin")
-    # Browsers can send Origin: null for same-origin form posts under no-referrer.
-    if fetch_site == "same-origin" and origin == "null":
-        return
-    if fetch_site in {"cross-site", "same-site"} or (
-        origin is not None and origin != cherrypy.request.base
-    ):
+    expected_origin = public_origin or cherrypy.request.base
+    if fetch_site in {"cross-site", "same-site"}:
         raise cherrypy.HTTPError(403, "Cross-origin requests are not allowed")
+    if origin == expected_origin or (fetch_site == "same-origin" and origin in {None, "null"}):
+        return
+    # A browser cannot attach this header from another origin without a CORS
+    # preflight. Existing server authentication still applies to CLI requests.
+    if origin is None and fetch_site is None and headers.get("X-SpiderFoot-Client") == "cli":
+        return
+    raise cherrypy.HTTPError(403, "A trusted request origin is required")
 
 
 class SpiderFootWebUi:

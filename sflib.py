@@ -955,7 +955,7 @@ class SpiderFoot:
         return sock
 
     def safeSSLSocket(self, host: str, port: int, timeout: int) -> 'ssl.SSLSocket':
-        """Create a safe SSL connection that's using SOCKs/TOR if it was enabled.
+        """Connect to collect the peer certificate, including untrusted certificates.
 
         Args:
             host (str): host
@@ -965,12 +965,17 @@ class SpiderFoot:
         Returns:
             sock
         """
-        s = socket.socket()
-        s.settimeout(int(timeout))
-        s.connect((host, int(port)))
-        sock = ssl.wrap_socket(s)
-        sock.do_handshake()
-        return sock
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        # Collection reports certificate problems itself. This connection must
+        # never be used to send credentials or trust the remote service.
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        sock = self.safeSocket(host, port, timeout)
+        try:
+            return context.wrap_socket(sock, server_hostname=host)
+        except BaseException:
+            sock.close()
+            raise
 
     def parseCert(self, rawcert: str, fqdn: str = None, expiringdays: int = 30) -> dict:
         """Parse a PEM-format SSL certificate.

@@ -167,10 +167,11 @@ class SpiderFootThreadPool:
             return self.inputQueues[taskName]
 
     def outputQueue(self, taskName: str = "default") -> str:
-        try:
-            return self.outputQueues[taskName]
-        except KeyError:
-            self.outputQueues[taskName] = queue.Queue(self.qsize)
+        # Workers must be able to publish results while the caller reads a
+        # different task. Bound submissions through the input queues instead.
+        with self._lock:
+            if taskName not in self.outputQueues:
+                self.outputQueues[taskName] = queue.Queue()
             return self.outputQueues[taskName]
 
     def map(self, callback, iterable, *args, **kwargs) -> None:  # noqa: A003

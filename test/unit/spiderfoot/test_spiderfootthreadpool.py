@@ -1,6 +1,9 @@
 # test_spiderfootplugin.py
 import pytest
+import subprocess
+import sys
 import unittest
+from textwrap import dedent
 
 from spiderfoot import SpiderFootThreadPool
 
@@ -10,6 +13,18 @@ class TestSpiderFootThreadPool(unittest.TestCase):
     """
     Test SpiderFoot
     """
+
+    def test_map_makes_progress_before_other_results_are_consumed(self):
+        subprocess.run([sys.executable, "-c", dedent("""
+            from spiderfoot import SpiderFootThreadPool
+
+            with SpiderFootThreadPool(threads=1, qsize=1) as pool:
+                pool.start()
+                pool.submit(str, 1, taskName="submitted", saveResult=True)
+                pool.submit(str, 2, taskName="submitted", saveResult=True)
+                assert list(pool.map(str, [3, 4], taskName="mapped", saveResult=True)) == ["3", "4"]
+                assert pool.shutdown()["submitted"] == ["1", "2"]
+        """)], check=True, timeout=10)
 
     def test_threadPool(self):
         """

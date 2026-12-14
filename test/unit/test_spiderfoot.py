@@ -1,9 +1,18 @@
 # test_spiderfoot.py
 import socket
+import ssl
+import tempfile
 import pytest
 import responses
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest.mock import patch
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 from sflib import SpiderFoot
 
@@ -561,12 +570,45 @@ class TestSpiderFoot(unittest.TestCase):
 
         self.assertEqual('TBD', 'TBD')
 
-    @unittest.skip("todo")
-    def test_safe_ssl_socket(self):
+    def test_safe_ssl_socket_collects_self_signed_certificate_with_sni(self):
         sf = SpiderFoot(self.default_options)
+        key = ec.generate_private_key(ec.SECP256R1())
+        name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "localhost")])
+        now = datetime.now(timezone.utc)
+        cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+                .public_key(key.public_key()).serial_number(1)
+                .not_valid_before(now - timedelta(days=1))
+                .not_valid_after(now + timedelta(days=1)).sign(key, hashes.SHA256()))
+        with tempfile.TemporaryDirectory() as directory, socket.socket() as listener:
+            cert_file = Path(directory, "cert.pem")
+            key_file = Path(directory, "key.pem")
+            cert_file.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+            key_file.write_bytes(key.private_bytes(
+                serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption(),
+            ))
+            server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            server.load_cert_chain(cert_file, key_file)
+            names = []
+            server.sni_callback = lambda _socket, hostname, _context: names.append(hostname)
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            listener.settimeout(3)
 
-        sf.safeSSLSocket(None, None, None, None)
-        self.assertEqual('TBD', 'TBD')
+            def handshake():
+                connection, _ = listener.accept()
+                with connection:
+                    connection.settimeout(3)
+                    with server.wrap_socket(connection, server_side=True):
+                        pass
+
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                accepted = executor.submit(handshake)
+                with sf.safeSSLSocket("localhost", listener.getsockname()[1], 3) as client:
+                    self.assertEqual(cert.public_bytes(serialization.Encoding.DER),
+                                     client.getpeercert(binary_form=True))
+                accepted.result(timeout=4)
+            self.assertEqual(["localhost"], names)
 
     def test_parse_cert_should_return_a_dict(self):
         sf = SpiderFoot(self.default_options)

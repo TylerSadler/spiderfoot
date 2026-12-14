@@ -78,10 +78,11 @@ class TestSf(unittest.TestCase):
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
         base = f"http://127.0.0.1:{port}"
+        public_origin = "https://scanner.fixture.test"
 
         with tempfile.TemporaryFile() as log:
             proc = subprocess.Popen(
-                [sys.executable, "sf.py", "-l", f"127.0.0.1:{port}"],
+                [sys.executable, "sf.py", "-l", f"127.0.0.1:{port}", "--public-origin", public_origin],
                 stdout=log,
                 stderr=subprocess.STDOUT,
             )
@@ -108,24 +109,35 @@ class TestSf(unittest.TestCase):
                 with error.exception as reply:
                     self.assertNotIn(b"Traceback", reply.read())
 
-                request = Request(
-                    f"{base}/startscan",
-                    data=urlencode({
+                def start_request(headers):
+                    data = urlencode({
                         "scanname": "",
                         "scantarget": "fixture.test",
                         "modulelist": "",
                         "typelist": "",
                         "usecase": "",
-                    }).encode(),
-                    headers={
-                        "Accept": "application/json",
-                        "Origin": "null",
-                        "Sec-Fetch-Site": "same-origin",
-                        "Content-Type": "application/x-www-form-urlencoded",
-                    },
-                )
-                with urlopen(request, timeout=1) as reply:
-                    self.assertEqual(["ERROR", "Incorrect usage: scan name was not specified."], json.load(reply))
+                    }).encode()
+                    return Request(f"{base}/startscan", data=data, headers={
+                        "Accept": "application/json", **headers,
+                    })
+
+                for headers in (
+                    {"Origin": "null", "Sec-Fetch-Site": "same-origin"},
+                    {"Origin": public_origin},
+                    {"X-SpiderFoot-Client": "cli"},
+                ):
+                    with self.subTest(headers=headers), urlopen(start_request(headers), timeout=1) as reply:
+                        self.assertEqual(["ERROR", "Incorrect usage: scan name was not specified."], json.load(reply))
+
+                for headers in (
+                    {},
+                    {"Origin": base, "X-Forwarded-Proto": "https"},
+                    {"Origin": "https://other.fixture.test", "X-SpiderFoot-Client": "cli"},
+                ):
+                    with self.subTest(headers=headers), self.assertRaises(HTTPError) as error:
+                        urlopen(start_request(headers), timeout=1)
+                    with error.exception as reply:
+                        self.assertEqual(403, reply.code)
             finally:
                 if proc.poll() is None:
                     proc.terminate()

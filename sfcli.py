@@ -361,7 +361,8 @@ class SpiderFootCli(cmd.Cmd):
         # requests_log.propagate = True
         headers = {
             "User-agent": "SpiderFoot-CLI/" + self.version,
-            "Accept": "application/json"
+            "Accept": "application/json",
+            "X-SpiderFoot-Client": "cli",
         }
 
         try:
