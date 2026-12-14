@@ -588,6 +588,7 @@ class TestSpiderFoot(unittest.TestCase):
                 serialization.NoEncryption(),
             ))
             server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            server.maximum_version = ssl.TLSVersion.TLSv1_2
             server.load_cert_chain(cert_file, key_file)
             names = []
             server.sni_callback = lambda _socket, hostname, _context: names.append(hostname)
@@ -605,6 +606,7 @@ class TestSpiderFoot(unittest.TestCase):
             with ThreadPoolExecutor(max_workers=1) as executor:
                 accepted = executor.submit(handshake)
                 with sf.safeSSLSocket("localhost", listener.getsockname()[1], 3) as client:
+                    self.assertEqual("TLSv1.2", client.version())
                     self.assertEqual(cert.public_bytes(serialization.Encoding.DER),
                                      client.getpeercert(binary_form=True))
                 accepted.result(timeout=4)

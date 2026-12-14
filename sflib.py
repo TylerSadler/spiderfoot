@@ -966,6 +966,7 @@ class SpiderFoot:
             sock
         """
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         # Collection reports certificate problems itself. This connection must
         # never be used to send credentials or trust the remote service.
         context.check_hostname = False
