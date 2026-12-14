@@ -91,12 +91,12 @@ class TestSpiderFootWebUiRoutes(helper.CPWebCase):
         self.assertStatus('200 OK')
 
     def test_rerunscan(self):
-        self.getPage("/rerunscan?id=doesnotexist")
+        self.getPage("/rerunscan?id=doesnotexist", headers=[("Sec-Fetch-Site", "same-origin")])
         self.assertStatus('200 OK')
         self.assertInBody("Invalid scan ID.")
 
     def test_rerunscanmulti_invalid_scan_id_returns_200(self):
-        self.getPage("/rerunscanmulti?ids=doesnotexist")
+        self.getPage("/rerunscanmulti?ids=doesnotexist", headers=[("Sec-Fetch-Site", "same-origin")])
         self.assertStatus('200 OK')
         self.assertInBody("Invalid scan ID.")
 
@@ -138,7 +138,7 @@ class TestSpiderFootWebUiRoutes(helper.CPWebCase):
         self.assertStatus('200 OK')
 
     def test_scandelete_invalid_scan_id_returns_404(self):
-        self.getPage("/scandelete?id=doesnotexist")
+        self.getPage("/scandelete?id=doesnotexist", headers=[("Sec-Fetch-Site", "same-origin")])
         self.assertStatus('404 Not Found')
         self.assertInBody('Scan doesnotexist does not exist')
 
@@ -153,7 +153,7 @@ class TestSpiderFootWebUiRoutes(helper.CPWebCase):
         self.assertStatus('200 OK')
 
     def test_resultsetfp(self):
-        self.getPage("/resultsetfp?id=doesnotexist&resultids=doesnotexist&fp=1")
+        self.getPage("/resultsetfp?id=doesnotexist&resultids=doesnotexist&fp=1", headers=[("Sec-Fetch-Site", "same-origin")])
         self.assertStatus('200 OK')
         self.assertInBody("No IDs supplied.")
 
@@ -178,36 +178,36 @@ class TestSpiderFootWebUiRoutes(helper.CPWebCase):
         self.assertInBody('[{"1": 1}]')
 
     def test_startscan_invalid_scan_name_returns_error(self):
-        self.getPage("/startscan?scanname=&scantarget=&modulelist=&typelist=&usecase=")
+        self.getPage("/startscan?scanname=&scantarget=&modulelist=&typelist=&usecase=", headers=[("Sec-Fetch-Site", "same-origin")])
         self.assertStatus('200 OK')
         self.assertInBody('Invalid request: scan name was not specified.')
 
     def test_startscan_invalid_scan_target_returns_error(self):
-        self.getPage("/startscan?scanname=example-scan&scantarget=&modulelist=&typelist=&usecase=")
+        self.getPage("/startscan?scanname=example-scan&scantarget=&modulelist=&typelist=&usecase=", headers=[("Sec-Fetch-Site", "same-origin")])
         self.assertStatus('200 OK')
         self.assertInBody('Invalid request: scan target was not specified.')
 
     def test_startscan_unrecognized_scan_target_returns_error(self):
-        self.getPage("/startscan?scanname=example-scan&scantarget=invalid-target&modulelist=doesnotexist&typelist=doesnotexist&usecase=doesnotexist")
+        self.getPage("/startscan?scanname=example-scan&scantarget=invalid-target&modulelist=doesnotexist&typelist=doesnotexist&usecase=doesnotexist", headers=[("Sec-Fetch-Site", "same-origin")])
         self.assertStatus('200 OK')
         self.assertInBody('Invalid target type. Could not recognize it as a target SpiderFoot supports.')
 
     def test_startscan_invalid_modules_returns_error(self):
-        self.getPage("/startscan?scanname=example-scan&scantarget=spiderfoot.net&modulelist=&typelist=&usecase=")
+        self.getPage("/startscan?scanname=example-scan&scantarget=fixture.test&modulelist=&typelist=&usecase=", headers=[("Sec-Fetch-Site", "same-origin")])
         self.assertStatus('200 OK')
         self.assertInBody('Invalid request: no modules specified for scan.')
 
     def test_startscan_invalid_typelist_returns_error(self):
-        self.getPage("/startscan?scanname=example-scan&scantarget=spiderfoot.net&modulelist=&typelist=doesnotexist&usecase=")
+        self.getPage("/startscan?scanname=example-scan&scantarget=fixture.test&modulelist=&typelist=doesnotexist&usecase=", headers=[("Sec-Fetch-Site", "same-origin")])
         self.assertStatus('200 OK')
         self.assertInBody('Invalid request: no modules specified for scan.')
 
     def test_startscan_should_start_a_scan(self):
-        self.getPage("/startscan?scanname=spiderfoot.net&scantarget=spiderfoot.net&modulelist=doesnotexist&typelist=doesnotexist&usecase=doesnotexist")
+        self.getPage("/startscan?scanname=fixture.test&scantarget=fixture.test&modulelist=doesnotexist&typelist=doesnotexist&usecase=doesnotexist", headers=[("Sec-Fetch-Site", "same-origin")])
         self.assertStatus('303 See Other')
 
     def test_stopscan_invalid_scan_id_returns_404(self):
-        self.getPage("/stopscan?id=doesnotexist")
+        self.getPage("/stopscan?id=doesnotexist", headers=[("Sec-Fetch-Site", "same-origin")])
         self.assertStatus('404 Not Found')
         self.assertInBody('Scan doesnotexist does not exist')
 

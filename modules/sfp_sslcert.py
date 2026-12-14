@@ -106,9 +106,8 @@ class sfp_sslcert(SpiderFootPlugin):
         self.debug("Testing SSL for: " + fqdn + ':' + str(port))
         # Re-fetch the certificate from the site and process
         try:
-            sock = self.sf.safeSSLSocket(fqdn, port, self.opts['ssltimeout'])
-            sock.do_handshake()
-            dercert = sock.getpeercert(True)
+            with self.sf.safeSSLSocket(fqdn, port, self.opts['ssltimeout']) as sock:
+                dercert = sock.getpeercert(binary_form=True)
             pemcert = SpiderFootHelpers.sslDerToPem(dercert)
             cert = self.sf.parseCert(str(pemcert), fqdn, self.opts['certexpiringdays'])
         except Exception as x:

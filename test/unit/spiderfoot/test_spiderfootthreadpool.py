@@ -1,6 +1,9 @@
 # test_spiderfootplugin.py
 import pytest
+import subprocess
+import sys
 import unittest
+from textwrap import dedent
 
 from spiderfoot import SpiderFootThreadPool
 
@@ -10,6 +13,32 @@ class TestSpiderFootThreadPool(unittest.TestCase):
     """
     Test SpiderFoot
     """
+
+    def test_map_makes_progress_before_other_results_are_consumed(self):
+        subprocess.run([sys.executable, "-c", dedent("""
+            from threading import Event
+
+            from spiderfoot import SpiderFootThreadPool
+
+            first_read = Event()
+
+            def inputs():
+                yield 3
+                first_read.wait()
+                yield 4
+
+            with SpiderFootThreadPool(threads=1, qsize=1) as pool:
+                pool.start()
+                pool.submit(str, 1, taskName="submitted", saveResult=True)
+                pool.submit(str, 2, taskName="submitted", saveResult=True)
+                mapped = pool.map(str, inputs(), taskName="mapped", saveResult=True)
+                try:
+                    assert next(mapped) == "3"
+                    assert list(pool.results("submitted", wait=True)) == ["1", "2"]
+                finally:
+                    first_read.set()
+                assert list(mapped) == ["4"]
+        """)], check=True, timeout=10)
 
     def test_threadPool(self):
         """
@@ -63,6 +92,7 @@ class TestSpiderFootThreadPool(unittest.TestCase):
         ]
         pool = SpiderFootThreadPool(threads)
         pool.start()
+        worker = pool.pool[0]
         for i in iterable2:
             pool.submit(callback, *((i,) + args), taskName="submitTest", saveResult=True, **kwargs)
         map_results = sorted(
@@ -82,3 +112,5 @@ class TestSpiderFootThreadPool(unittest.TestCase):
         )
         self.assertEqual(map_results, expectedOutput)
         self.assertEqual(submit_results, expectedOutput2)
+        self.assertIs(pool.pool[0], worker)
+        self.assertFalse(worker.is_alive())

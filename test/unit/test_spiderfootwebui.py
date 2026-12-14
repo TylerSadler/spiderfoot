@@ -1,6 +1,9 @@
 # test_spiderfootwebui.py
 import pytest
 import unittest
+from io import BytesIO
+
+from openpyxl import load_workbook
 
 from sfwebui import SpiderFootWebUi
 
@@ -10,6 +13,16 @@ class TestSpiderFootWebUi(unittest.TestCase):
     """
     Test SpiderFootWebUi
     """
+
+    def test_build_excel_preserves_literal_text_and_numeric_values(self):
+        opts = self.default_options
+        opts['__modules__'] = {}
+        ui = SpiderFootWebUi(self.web_default_options, opts)
+        data = ui.buildExcel([["Results", "=1+1", 7]], ["Group", "Text", "Number"])
+        workbook = load_workbook(BytesIO(data))
+        self.assertEqual(workbook["Results"]["A2"].value, "=1+1")
+        self.assertEqual(workbook["Results"]["A2"].data_type, "s")
+        self.assertEqual(workbook["Results"]["B2"].value, 7)
 
     def test_init_config_invalid_type_should_raise_TypeError(self):
         """

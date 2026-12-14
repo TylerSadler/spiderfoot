@@ -44,7 +44,7 @@ class SpiderFootThreadPool:
         self.qsize = int(qsize)
         self.pool = [None] * self.threads
         self.name = str(name)
-        self.inputThread = None
+        self._input_feeder = (None, None)
         self.inputQueues = dict()
         self.outputQueues = dict()
         self._stop = False
@@ -52,10 +52,13 @@ class SpiderFootThreadPool:
 
     def start(self) -> None:
         self.log.debug(f'Starting thread pool "{self.name}" with {self.threads:,} threads')
-        for i in range(self.threads):
-            t = ThreadPoolWorker(pool=self, name=f"{self.name}_worker_{i + 1}")
-            t.start()
-            self.pool[i] = t
+        with self._lock:
+            for i, worker in enumerate(self.pool):
+                if worker is not None and worker.is_alive():
+                    continue
+                worker = ThreadPoolWorker(pool=self, name=f"{self.name}_worker_{i + 1}")
+                worker.start()
+                self.pool[i] = worker
 
     @property
     def stop(self) -> bool:
@@ -99,6 +102,7 @@ class SpiderFootThreadPool:
             with suppress(Exception):
                 while 1:
                     q.get_nowait()
+                    q.task_done()
             with suppress(Exception):
                 q.close()
         # make sure output queues are empty
@@ -112,6 +116,10 @@ class SpiderFootThreadPool:
                 results[taskName] = moduleResults
             with suppress(Exception):
                 q.close()
+        if wait:
+            for worker in self.pool:
+                if worker is not None:
+                    worker.join()
         return results
 
     def submit(self, callback, *args, **kwargs) -> None:
@@ -142,28 +150,25 @@ class SpiderFootThreadPool:
         Returns:
             int: the number of queued function calls plus the number of functions which are currently executing
         """
-        queuedTasks = 0
-        with suppress(Exception):
-            queuedTasks += self.inputQueues[taskName].qsize()
-        runningTasks = 0
-        for t in self.pool:
-            with suppress(Exception):
-                if t.taskName == taskName:
-                    runningTasks += 1
-        return queuedTasks + runningTasks
+        with self._lock:
+            task_queue = self.inputQueues.get(taskName)
+        if task_queue is None:
+            return 0
+        with task_queue.all_tasks_done:
+            return task_queue.unfinished_tasks
 
     def inputQueue(self, taskName: str = "default") -> str:
-        try:
-            return self.inputQueues[taskName]
-        except KeyError:
-            self.inputQueues[taskName] = queue.Queue(self.qsize)
+        with self._lock:
+            if taskName not in self.inputQueues:
+                self.inputQueues[taskName] = queue.Queue(self.qsize)
             return self.inputQueues[taskName]
 
     def outputQueue(self, taskName: str = "default") -> str:
-        try:
-            return self.outputQueues[taskName]
-        except KeyError:
-            self.outputQueues[taskName] = queue.Queue(self.qsize)
+        # Workers must be able to publish results while the caller reads a
+        # different task. Bound submissions through the input queues instead.
+        with self._lock:
+            if taskName not in self.outputQueues:
+                self.outputQueues[taskName] = queue.Queue()
             return self.outputQueues[taskName]
 
     def map(self, callback, iterable, *args, **kwargs) -> None:  # noqa: A003
@@ -179,24 +184,26 @@ class SpiderFootThreadPool:
             return values from completed callback function
         """
         taskName = kwargs.get("taskName", "default")
-        self.inputThread = threading.Thread(target=self.feedQueue, args=(callback, iterable, args, kwargs))
-        self.inputThread.start()
+        feeder = threading.Thread(target=self.feedQueue, args=(callback, iterable, args, kwargs))
+        self._input_feeder = (taskName, feeder)
+        feeder.start()
         self.start()
-        sleep(.1)
         yield from self.results(taskName, wait=True)
 
     def results(self, taskName: str = "default", wait: bool = False) -> None:
-        while 1:
-            result = False
-            with suppress(Exception):
-                while 1:
-                    yield self.outputQueue(taskName).get_nowait()
-                    result = True
-            if self.countQueuedTasks(taskName) == 0 or not wait:
-                break
-            if not result:
-                # sleep briefly to save CPU
-                sleep(.1)
+        output_queue = self.outputQueue(taskName)
+        feeder_task, feeder = self._input_feeder
+        while wait and not self.stop and (
+            (feeder_task == taskName and feeder is not None and feeder.is_alive())
+            or self.countQueuedTasks(taskName)
+        ):
+            with suppress(queue.Empty):
+                yield output_queue.get(timeout=.1)
+
+        # A worker publishes its result before marking the input task done.
+        with suppress(queue.Empty):
+            while True:
+                yield output_queue.get_nowait()
 
     def feedQueue(self, callback, iterable, args, kwargs) -> None:
         for i in iterable:
@@ -209,14 +216,12 @@ class SpiderFootThreadPool:
         if self.stop:
             return True
 
-        finishedThreads = [not t.busy for t in self.pool if t is not None]
-        try:
-            inputThreadAlive = self.inputThread.is_alive()
-        except AttributeError:
-            inputThreadAlive = False
-
-        inputQueuesEmpty = [q.empty() for q in self.inputQueues.values()]
-        return not inputThreadAlive and all(inputQueuesEmpty) and all(finishedThreads)
+        _, feeder = self._input_feeder
+        if feeder is not None and feeder.is_alive():
+            return False
+        with self._lock:
+            task_names = list(self.inputQueues)
+        return all(self.countQueuedTasks(name) == 0 for name in task_names)
 
     def __enter__(self):
         return self
@@ -247,8 +252,11 @@ class ThreadPoolWorker(threading.Thread):
                 if self.stop:
                     break
                 try:
-                    self.busy = True
                     callback, args, kwargs = q.get_nowait()
+                except queue.Empty:
+                    continue
+                self.busy = True
+                try:
                     self.taskName = kwargs.pop("taskName", "default")
                     saveResult = kwargs.pop("saveResult", False)
                     try:
@@ -260,9 +268,8 @@ class ThreadPoolWorker(threading.Thread):
                         break
                     if saveResult:
                         self.pool.outputQueue(self.taskName).put(result)
-                except queue.Empty:
-                    self.busy = False
                 finally:
+                    q.task_done()
                     self.busy = False
                     self.taskName = ""
             # sleep briefly to save CPU
