@@ -44,6 +44,7 @@ class TestModuleFilemeta(unittest.TestCase):
 
                 sf = SpiderFoot(self.default_options)
                 module = sfp_filemeta()
+                module.opts = module.opts.copy()
                 module.setup(sf, {"_useragent": self.default_options["_useragent"]})
                 root = SpiderFootEvent("ROOT", "fixture.test", "fixture", None)
                 source = SpiderFootEvent("INTERESTING_FILE", "https://fixture.test/test.pdf", "fixture", root)
